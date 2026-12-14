@@ -30,15 +30,15 @@ How to deploy Mark's Assistant to Vercel with Supabase and LINE.
    No build step or framework is needed; files in `api/` become functions.
 2. **Settings > Environment Variables** - add (see `.env.example`):
 
-   | Name | Value |
-   | --- | --- |
-   | `LINE_CHANNEL_ACCESS_TOKEN` | from step 1 |
-   | `LINE_CHANNEL_SECRET` | from step 1 |
-   | `USER_LINE_ID` | your user ID from step 1 |
-   | `SUPABASE_URL` | from step 2 |
-   | `SUPABASE_SERVICE_ROLE_KEY` | from step 2 |
-   | `CRON_API_KEY` | a long random string, e.g. from `openssl rand -hex 32` |
-   | `TIMEZONE` | `Asia/Taipei` (optional, this is the default) |
+   | Name                        | Value                                                  |
+   | --------------------------- | ------------------------------------------------------ |
+   | `LINE_CHANNEL_ACCESS_TOKEN` | from step 1                                            |
+   | `LINE_CHANNEL_SECRET`       | from step 1                                            |
+   | `USER_LINE_ID`              | your user ID from step 1                               |
+   | `SUPABASE_URL`              | from step 2                                            |
+   | `SUPABASE_SERVICE_ROLE_KEY` | from step 2                                            |
+   | `CRON_API_KEY`              | a long random string, e.g. from `openssl rand -hex 32` |
+   | `TIMEZONE`                  | `Asia/Taipei` (optional, this is the default)          |
 
 3. Redeploy so the variables take effect, then open `https://<your-app>.vercel.app/api/health`.
 
@@ -53,11 +53,11 @@ How to deploy Mark's Assistant to Vercel with Supabase and LINE.
 Create three jobs. For each one: method GET, add a request header
 `X-API-Key: <your CRON_API_KEY>`, and set the job's **time zone** to yours (e.g. Asia/Taipei).
 
-| Title | URL | Schedule |
-| --- | --- | --- |
-| Morning summary | `https://<your-app>.vercel.app/api/cron/daily-reminder` | every day 05:30 |
-| Reminder check | `https://<your-app>.vercel.app/api/cron/hourly-reminder` | every 5 minutes |
-| Cleanup | `https://<your-app>.vercel.app/api/cron/cleanup` | every day 03:00 |
+| Title           | URL                                                      | Schedule        |
+| --------------- | -------------------------------------------------------- | --------------- |
+| Morning summary | `https://<your-app>.vercel.app/api/cron/daily-reminder`  | every day 05:30 |
+| Reminder check  | `https://<your-app>.vercel.app/api/cron/hourly-reminder` | every 5 minutes |
+| Cleanup         | `https://<your-app>.vercel.app/api/cron/cleanup`         | every day 03:00 |
 
 Each run answers with JSON such as `{"success":true,"reminders":{"sent":1,...}}`, which
 cron-job.org shows in the job history. A `401` means the header is missing or wrong.
@@ -81,11 +81,11 @@ reminder-check run after it is due.
 
 ## Troubleshooting
 
-| Symptom | Check |
-| --- | --- |
-| Webhook "Verify" fails | URL ends in `/api/webhook`; latest deployment is live |
-| 401 "Invalid signature" in Vercel logs | `LINE_CHANNEL_SECRET` matches the channel |
-| Bot says "this is a private assistant" | your user ID is in `USER_LINE_ID` |
-| Database / permission errors | `SUPABASE_SERVICE_ROLE_KEY` is set (not the anon key); schema was run |
-| No reminders | cron job history (401 = API key header); `TIMEZONE`; task was in the future when added |
-| Reminder wording "starts in 55 min" instead of 60 | normal - depends on when the reminder check runs |
+| Symptom                                           | Check                                                                                  |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Webhook "Verify" fails                            | URL ends in `/api/webhook`; latest deployment is live                                  |
+| 401 "Invalid signature" in Vercel logs            | `LINE_CHANNEL_SECRET` matches the channel                                              |
+| Bot says "this is a private assistant"            | your user ID is in `USER_LINE_ID`                                                      |
+| Database / permission errors                      | `SUPABASE_SERVICE_ROLE_KEY` is set (not the anon key); schema was run                  |
+| No reminders                                      | cron job history (401 = API key header); `TIMEZONE`; task was in the future when added |
+| Reminder wording "starts in 55 min" instead of 60 | normal - depends on when the reminder check runs                                       |

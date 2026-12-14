@@ -1,5 +1,7 @@
 # Mark's Assistant - LINE Bot
 
+[![CI](https://github.com/MarkTaylorTsai/marks-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/MarkTaylorTsai/marks-assistant/actions/workflows/ci.yml)
+
 A personal reminder assistant on LINE. Tell it about tasks in plain commands and
 it reminds you an hour before each one, sends a summary of the day at 5:30 AM,
 and gives important ("special") tasks extra reminders. Runs on Vercel
@@ -15,18 +17,26 @@ serverless functions with a Supabase (PostgreSQL) database.
 - **Cleanup**: one-time tasks are deleted a day after they happen
 - **Private**: only the LINE user(s) in `USER_LINE_ID` can use it
 
+## Tech stack
+
+- **Runtime**: Node.js 20+ (ES modules) on Vercel serverless functions
+- **Messaging**: LINE Messaging API via [`@line/bot-sdk`](https://github.com/line/line-bot-sdk-nodejs) v11
+- **Database**: Supabase (PostgreSQL) via `@supabase/supabase-js`
+- **Dates**: `moment-timezone` (all date maths in `TIMEZONE`)
+- **Tooling**: `node --test`, ESLint (flat config), Prettier, GitHub Actions, Dependabot
+
 ## Commands
 
 Send these to the bot in LINE. `help` shows the same list in the chat.
 
-| Command | What it does |
-| --- | --- |
-| `today` / `tomorrow` / `week` / `month` | Tasks in that period (recurring tasks included) |
-| `list` | All upcoming tasks, numbered |
-| `ids` | Just the numbers and titles |
-| `add {title} [date] [time] [repeat] [special]` | Add a task |
-| `update {number or "title"} ...` | Change a task |
-| `delete {number or "title"}` | Delete a task (a recurring task is deleted with all repeats) |
+| Command                                        | What it does                                                 |
+| ---------------------------------------------- | ------------------------------------------------------------ |
+| `today` / `tomorrow` / `week` / `month`        | Tasks in that period (recurring tasks included)              |
+| `list`                                         | All upcoming tasks, numbered                                 |
+| `ids`                                          | Just the numbers and titles                                  |
+| `add {title} [date] [time] [repeat] [special]` | Add a task                                                   |
+| `update {number or "title"} ...`               | Change a task                                                |
+| `delete {number or "title"}`                   | Delete a task (a recurring task is deleted with all repeats) |
 
 The numbers shown in `list` (and in `[ ]` in the other views) are what `update` and `delete` use.
 
@@ -125,17 +135,17 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) for a step-by-step guide. In short:
 
 Also listed in [.env.example](.env.example).
 
-| Variable | Description | Required |
-| --- | --- | --- |
-| `LINE_CHANNEL_ACCESS_TOKEN` | LINE channel access token | Yes |
-| `LINE_CHANNEL_SECRET` | LINE channel secret (webhook signature) | Yes |
-| `USER_LINE_ID` | Your LINE user ID; only these users may use the bot (comma-separated for several) | Yes |
-| `SUPABASE_URL` | Supabase project URL | Yes |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase service_role key (server only) | Yes |
-| `CRON_API_KEY` | Secret for the cron endpoints and the task API | Yes (or `CRON_SECRET`) |
-| `CRON_SECRET` | Set this instead/as well if you use Vercel Cron | No |
-| `TIMEZONE` | Your time zone (default `Asia/Taipei`) | No |
-| `SUPABASE_ANON_KEY` | Old fallback; has no access with the current schema | No |
+| Variable                    | Description                                                                       | Required               |
+| --------------------------- | --------------------------------------------------------------------------------- | ---------------------- |
+| `LINE_CHANNEL_ACCESS_TOKEN` | LINE channel access token                                                         | Yes                    |
+| `LINE_CHANNEL_SECRET`       | LINE channel secret (webhook signature)                                           | Yes                    |
+| `USER_LINE_ID`              | Your LINE user ID; only these users may use the bot (comma-separated for several) | Yes                    |
+| `SUPABASE_URL`              | Supabase project URL                                                              | Yes                    |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase service_role key (server only)                                           | Yes                    |
+| `CRON_API_KEY`              | Secret for the cron endpoints and the task API                                    | Yes (or `CRON_SECRET`) |
+| `CRON_SECRET`               | Set this instead/as well if you use Vercel Cron                                   | No                     |
+| `TIMEZONE`                  | Your time zone (default `Asia/Taipei`)                                            | No                     |
+| `SUPABASE_ANON_KEY`         | Old fallback; has no access with the current schema                               | No                     |
 
 ### Scheduling the cron jobs
 
@@ -146,11 +156,11 @@ but ends up in logs).
 **Option A - cron-job.org (free, works on Vercel Hobby).** Set each job's time zone to
 yours (e.g. Asia/Taipei) in the job settings:
 
-| Job | URL | Schedule (your time) |
-| --- | --- | --- |
-| Morning summary | `/api/cron/daily-reminder` | `30 5 * * *` |
-| Reminder check | `/api/cron/hourly-reminder` | `*/5 * * * *` (every 5 min) |
-| Cleanup | `/api/cron/cleanup` | `0 3 * * *` |
+| Job             | URL                         | Schedule (your time)        |
+| --------------- | --------------------------- | --------------------------- |
+| Morning summary | `/api/cron/daily-reminder`  | `30 5 * * *`                |
+| Reminder check  | `/api/cron/hourly-reminder` | `*/5 * * * *` (every 5 min) |
+| Cleanup         | `/api/cron/cleanup`         | `0 3 * * *`                 |
 
 The reminder check sends a reminder on its first run after the reminder is due, so run it
 every 5-15 minutes; hourly runs can make the "1 hour before" reminder up to 59 minutes late.
@@ -171,13 +181,39 @@ Set `CRON_SECRET` and add to `vercel.json` (times below are for Asia/Taipei, UTC
 ## Development
 
 ```bash
-npm install
+npm ci            # install exact versions from package-lock.json
 npm test          # unit and flow tests, no network or credentials needed
 npm run dev       # vercel dev on http://localhost:3000 (needs a .env, see .env.example)
 ```
 
 To try the webhook from LINE locally, expose the dev server (e.g. `ngrok http 3000`) and
 set the ngrok URL + `/api/webhook` as the webhook URL in the LINE console.
+
+### Scripts
+
+| Script                 | What it does                                   |
+| ---------------------- | ---------------------------------------------- |
+| `npm test`             | Run all tests with Node's built-in test runner |
+| `npm run lint`         | ESLint                                         |
+| `npm run format`       | Format everything with Prettier                |
+| `npm run format:check` | Check formatting (used in CI)                  |
+| `npm run check`        | Lint + format check + tests                    |
+| `npm run dev`          | Local Vercel dev server (`npx vercel dev`)     |
+
+### Testing
+
+The tests in `test/` cover the command parser (every example in this README and in the
+in-chat help), recurrence rules, the reminder plan, the views and numbering, cron and API
+key checks, the webhook signature check, the task API, the LINE client's retries and the
+full add/list/update/delete and reminder flows against in-memory stand-ins for Supabase
+and LINE. They pass in any machine time zone. GitHub Actions runs lint, the format check
+and the tests on Node 20 and 22 for every push and pull request.
+
+### Deployment
+
+The app is a set of Vercel serverless functions (`api/`), so it is deployed by connecting
+the repo to Vercel; there is no long-running server and therefore no Dockerfile. See
+[DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## Troubleshooting
 

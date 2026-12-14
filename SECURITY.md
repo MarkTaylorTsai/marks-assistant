@@ -1,8 +1,12 @@
-# Security Notes
+# Security
 
-What protects Mark's Assistant, and what to do when a secret leaks.
+## Reporting a vulnerability
 
-## What is in place
+Please do not open a public issue for security problems. Report them privately through
+the repository's **Security** tab ("Report a vulnerability") or contact the maintainer
+directly. Only the latest code on the default branch is supported.
+
+## What protects Mark's Assistant
 
 1. **LINE signature verification** - `/api/webhook` computes the HMAC-SHA256 of the
    raw request body with `LINE_CHANNEL_SECRET` and rejects requests whose
@@ -41,12 +45,12 @@ What protects Mark's Assistant, and what to do when a secret leaks.
 
 ## If a secret leaks
 
-| Secret | What to do |
-| --- | --- |
-| `LINE_CHANNEL_ACCESS_TOKEN` | Reissue it in the LINE console, update Vercel, redeploy |
-| `LINE_CHANNEL_SECRET` | Reissue it in the LINE console (Basic settings), update Vercel, redeploy |
-| `SUPABASE_SERVICE_ROLE_KEY` | Rotate the JWT secret / API keys in Supabase, update Vercel, redeploy; review the data |
-| `CRON_API_KEY` / `CRON_SECRET` | Set a new value in Vercel and in every cron job, redeploy |
+| Secret                         | What to do                                                                             |
+| ------------------------------ | -------------------------------------------------------------------------------------- |
+| `LINE_CHANNEL_ACCESS_TOKEN`    | Reissue it in the LINE console, update Vercel, redeploy                                |
+| `LINE_CHANNEL_SECRET`          | Reissue it in the LINE console (Basic settings), update Vercel, redeploy               |
+| `SUPABASE_SERVICE_ROLE_KEY`    | Rotate the JWT secret / API keys in Supabase, update Vercel, redeploy; review the data |
+| `CRON_API_KEY` / `CRON_SECRET` | Set a new value in Vercel and in every cron job, redeploy                              |
 
 ## Reporting a problem
 

@@ -3,12 +3,12 @@
 The functions log to stdout/stderr, which Vercel shows under **Deployments > Functions /
 Logs**. Lines start with an emoji so they are easy to scan:
 
-| Prefix | Meaning |
-| --- | --- |
-| `⏱️` / `✅` | cron job started / finished, with its counts |
-| `⚠️` | something was skipped or retried (e.g. LINE API retry, message from a user not in `USER_LINE_ID`) |
-| `❌` | an operation failed; the line names the task or reminder ID and the error message |
-| `🔒` | security event (bad LINE signature, missing/wrong API key) |
+| Prefix      | Meaning                                                                                           |
+| ----------- | ------------------------------------------------------------------------------------------------- |
+| `⏱️` / `✅` | cron job started / finished, with its counts                                                      |
+| `⚠️`        | something was skipped or retried (e.g. LINE API retry, message from a user not in `USER_LINE_ID`) |
+| `❌`        | an operation failed; the line names the task or reminder ID and the error message                 |
+| `🔒`        | security event (bad LINE signature, missing/wrong API key)                                        |
 
 ## What each cron run reports
 
