@@ -1,251 +1,91 @@
-# Deployment Guide for Mark's Assistant
+# Deployment Guide
 
-This guide will walk you through deploying Mark's Assistant LINE bot to Vercel with Supabase as the database.
+How to deploy Mark's Assistant to Vercel with Supabase and LINE.
 
 ## Prerequisites
 
-- Node.js 18+ installed
-- Vercel account
-- Supabase account
-- LINE Developer account
-- cron-job.org account
+- Node.js 18+ (for local testing)
+- Accounts: Vercel, Supabase, LINE Developers, and cron-job.org (or a Vercel Pro plan for Vercel Cron)
 
-## Step-by-Step Deployment
+## 1. LINE channel
 
-### 1. LINE Bot Setup
+1. In the [LINE Developers Console](https://developers.line.biz/) create a provider and a
+   **Messaging API** channel.
+2. **Messaging API** tab: issue a **channel access token** (long-lived).
+3. **Basic settings** tab: copy the **channel secret** and **Your user ID** (starts with `U`).
+4. In the LINE Official Account settings, turn off auto-reply and greeting messages so only the bot answers.
 
-1. **Create LINE Developer Account**
+## 2. Supabase database
 
-   - Go to [LINE Developers Console](https://developers.line.biz/)
-   - Sign in with your LINE account
+1. Create a project at [Supabase](https://supabase.com/).
+2. Open the SQL editor, paste all of `supabase-schema.sql` and run it.
+   The script can be run again later; it also migrates data from the first version of the bot.
+3. **Project Settings > API**: copy the **Project URL** and the **service_role** key.
+   The service_role key bypasses Row Level Security, so keep it only in Vercel's
+   environment variables. The schema gives the public anon key no access at all.
 
-2. **Create Provider**
+## 3. Vercel
 
-   - Click "Create" → "Provider"
-   - Enter provider name (e.g., "Mark's Assistant")
+1. Import the repository in Vercel (or run `npx vercel` in the project folder).
+   No build step or framework is needed; files in `api/` become functions.
+2. **Settings > Environment Variables** - add (see `.env.example`):
 
-3. **Create Messaging API Channel**
+   | Name                        | Value                                                  |
+   | --------------------------- | ------------------------------------------------------ |
+   | `LINE_CHANNEL_ACCESS_TOKEN` | from step 1                                            |
+   | `LINE_CHANNEL_SECRET`       | from step 1                                            |
+   | `USER_LINE_ID`              | your user ID from step 1                               |
+   | `SUPABASE_URL`              | from step 2                                            |
+   | `SUPABASE_SERVICE_ROLE_KEY` | from step 2                                            |
+   | `CRON_API_KEY`              | a long random string, e.g. from `openssl rand -hex 32` |
+   | `TIMEZONE`                  | `Asia/Taipei` (optional, this is the default)          |
 
-   - Click "Create" → "Messaging API"
-   - Fill in required information:
-     - Channel name: "Mark's Assistant"
-     - Channel description: "Personal reminder assistant"
-     - Category: "Tools"
-     - Subcategory: "Other"
-   - Accept terms and create
+3. Redeploy so the variables take effect, then open `https://<your-app>.vercel.app/api/health`.
 
-4. **Get Credentials**
-   - Go to your channel → "Basic settings"
-   - Copy the **Channel Access Token**
-   - Copy the **Channel Secret**
-   - Go to "Messaging API" tab
-   - Copy your **User ID** (you'll need to add the bot as a friend first)
+## 4. LINE webhook
 
-### 2. Supabase Database Setup
+1. LINE console > Messaging API: set **Webhook URL** to `https://<your-app>.vercel.app/api/webhook`.
+2. Click **Verify** (should succeed) and turn on **Use webhook**.
+3. Add the bot as a friend (QR code on the same page). It replies with the help text.
 
-1. **Create Supabase Project**
+## 5. Cron jobs (cron-job.org)
 
-   - Go to [Supabase](https://supabase.com/)
-   - Click "New Project"
-   - Choose organization and enter project details
-   - Set a strong database password
-   - Choose region closest to you
+Create three jobs. For each one: method GET, add a request header
+`X-API-Key: <your CRON_API_KEY>`, and set the job's **time zone** to yours (e.g. Asia/Taipei).
 
-2. **Set Up Database Schema**
+| Title           | URL                                                      | Schedule        |
+| --------------- | -------------------------------------------------------- | --------------- |
+| Morning summary | `https://<your-app>.vercel.app/api/cron/daily-reminder`  | every day 05:30 |
+| Reminder check  | `https://<your-app>.vercel.app/api/cron/hourly-reminder` | every 5 minutes |
+| Cleanup         | `https://<your-app>.vercel.app/api/cron/cleanup`         | every day 03:00 |
 
-   - Go to SQL Editor in your Supabase dashboard
-   - Copy the entire contents of `supabase-schema.sql`
-   - Paste and run the SQL script
-   - Verify tables are created successfully
+Each run answers with JSON such as `{"success":true,"reminders":{"sent":1,...}}`, which
+cron-job.org shows in the job history. A `401` means the header is missing or wrong.
 
-3. **Get Database Credentials**
-   - Go to Settings → API
-   - Copy the **Project URL**
-   - Copy the **anon/public key**
+Using Vercel Cron instead: see "Scheduling the cron jobs" in the README (UTC schedules,
+`CRON_SECRET`, and the Hobby-plan once-a-day limit).
 
-### 3. Vercel Deployment
+## 6. Try it
 
-1. **Install Vercel CLI**
+```
+help
+add Test task today 23:00
+add "Weekly meeting" at 10:00 am every Monday
+list
+update 1 to 22:30
+delete 1
+```
 
-   ```bash
-   npm install -g vercel
-   ```
-
-2. **Deploy Project**
-
-   ```bash
-   # In your project directory
-   vercel
-   ```
-
-   - Follow the prompts to link to your Vercel account
-   - Choose default settings for framework detection
-
-3. **Set Environment Variables**
-
-   - Go to your Vercel dashboard
-   - Select your project
-   - Go to Settings → Environment Variables
-   - Add the following variables:
-
-   ```
-   LINE_CHANNEL_ACCESS_TOKEN = your_channel_access_token
-   LINE_CHANNEL_SECRET = your_channel_secret
-   USER_LINE_ID = your_line_user_id
-   SUPABASE_URL = your_supabase_url
-   SUPABASE_ANON_KEY = your_supabase_anon_key
-   ```
-
-4. **Redeploy**
-   ```bash
-   vercel --prod
-   ```
-
-### 4. LINE Webhook Configuration
-
-1. **Set Webhook URL**
-
-   - In LINE Developers Console, go to your channel
-   - Go to "Messaging API" tab
-   - Set Webhook URL to: `https://your-app-name.vercel.app/api/webhook`
-   - Enable "Use webhook"
-
-2. **Add Bot as Friend**
-   - Scan the QR code or add via LINE ID
-   - Send a test message to the bot
-   - Check Vercel function logs to verify webhook is working
-
-### 5. Cron Job Setup
-
-1. **Create cron-job.org Account**
-
-   - Go to [cron-job.org](https://cron-job.org/)
-   - Sign up for a free account
-
-2. **Set Up Daily Reminder Cron**
-
-   - Click "Create cronjob"
-   - Title: "Mark's Assistant - Daily Reminder"
-   - Address: `https://your-app-name.vercel.app/api/cron/daily-reminder`
-   - Schedule: `30 5 * * *` (5:30 AM daily)
-   - Method: GET
-   - Save
-
-3. **Set Up Hourly Reminder Cron**
-
-   - Title: "Mark's Assistant - Hourly Reminder"
-   - Address: `https://your-app-name.vercel.app/api/cron/hourly-reminder`
-   - Schedule: `0 * * * *` (Every hour)
-   - Method: GET
-   - Save
-
-4. **Set Up Special Reminder Cron**
-   - Title: "Mark's Assistant - Special Reminder"
-   - Address: `https://your-app-name.vercel.app/api/cron/special-reminder`
-   - Schedule: `0 6 * * *` (6:00 AM daily)
-   - Method: GET
-   - Save
-
-### 6. Testing Your Deployment
-
-1. **Test Basic Commands**
-
-   ```
-   help
-   today
-   add "Test task" at 2:00 pm
-   ```
-
-2. **Test Recurring Tasks**
-
-   ```
-   add "Weekly meeting" at 10:00 am every Monday
-   add "Monthly review" on first Sunday of every month special
-   ```
-
-3. **Test Reminders**
-   - Add a task for 1 hour from now
-   - Wait for the hourly reminder
-   - Check that reminders are sent correctly
-
-### 7. Monitoring and Maintenance
-
-1. **Monitor Logs**
-
-   - Vercel Dashboard → Functions → View logs
-   - Check for any errors or issues
-
-2. **Database Monitoring**
-
-   - Supabase Dashboard → Logs
-   - Monitor database performance and queries
-
-3. **Cron Job Monitoring**
-   - cron-job.org dashboard
-   - Check execution logs and success rates
+To check reminders, add a task about 70 minutes ahead; the reminder arrives on the first
+reminder-check run after it is due.
 
 ## Troubleshooting
 
-### Common Issues
-
-1. **Webhook Not Working**
-
-   - Verify webhook URL is correct
-   - Check Vercel deployment status
-   - Ensure environment variables are set
-   - Check Vercel function logs
-
-2. **Database Connection Issues**
-
-   - Verify Supabase credentials
-   - Check database schema is properly set up
-   - Ensure RLS policies are configured
-
-3. **Reminders Not Sending**
-
-   - Check cron job URLs are correct
-   - Verify cron jobs are running
-   - Check Vercel function logs for errors
-   - Ensure USER_LINE_ID is set correctly
-
-4. **Natural Language Parsing Issues**
-   - Check command format matches examples
-   - Verify time format is correct
-   - Check for typos in task titles
-
-### Getting Help
-
-1. Check Vercel function logs for detailed error messages
-2. Review Supabase logs for database issues
-3. Test individual components (webhook, cron jobs, database)
-4. Verify all environment variables are set correctly
-
-## Security Considerations
-
-1. **Environment Variables**
-
-   - Never commit sensitive credentials to version control
-   - Use Vercel's environment variable system
-   - Regularly rotate API keys
-
-2. **Database Security**
-
-   - Supabase RLS policies are configured for user isolation
-   - Only your user ID can access your tasks
-   - Database credentials are stored securely in Vercel
-
-3. **Webhook Security**
-   - LINE webhook signature verification is implemented
-   - Only POST requests are accepted
-   - Error handling prevents information leakage
-
-## Scaling Considerations
-
-- Vercel automatically scales serverless functions
-- Supabase handles database scaling
-- Cron jobs can be upgraded for higher frequency if needed
-- Consider implementing rate limiting for high-volume usage
-
----
-
-Your Mark's Assistant is now deployed and ready to help manage your daily tasks! 🚀
+| Symptom                                           | Check                                                                                  |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Webhook "Verify" fails                            | URL ends in `/api/webhook`; latest deployment is live                                  |
+| 401 "Invalid signature" in Vercel logs            | `LINE_CHANNEL_SECRET` matches the channel                                              |
+| Bot says "this is a private assistant"            | your user ID is in `USER_LINE_ID`                                                      |
+| Database / permission errors                      | `SUPABASE_SERVICE_ROLE_KEY` is set (not the anon key); schema was run                  |
+| No reminders                                      | cron job history (401 = API key header); `TIMEZONE`; task was in the future when added |
+| Reminder wording "starts in 55 min" instead of 60 | normal - depends on when the reminder check runs                                       |

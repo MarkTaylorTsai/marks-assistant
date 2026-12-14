@@ -1,30 +1,39 @@
 {
   "name": "marks-assistant-line-bot",
   "version": "1.0.0",
+  "private": true,
   "description": "A personal reminder assistant LINE bot for Mark",
-  "main": "index.js",
   "scripts": {
-    "dev": "vercel dev",
-    "build": "echo 'No build step required'",
-    "start": "node index.js"
+    "dev": "npx vercel dev",
+    "test": "node --test",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check": "npm run lint && npm run format:check && npm test"
   },
   "dependencies": {
-    "@line/bot-sdk": "^7.5.2",
-    "@supabase/supabase-js": "^2.38.4",
-    "express": "^4.18.2",
-    "node-cron": "^3.0.3",
-    "moment": "^2.29.4",
-    "moment-timezone": "^0.5.43",
-    "natural": "^6.7.0",
-    "compromise": "^14.10.0"
-  },
-  "devDependencies": {
-    "vercel": "^32.5.6"
+    "@line/bot-sdk": "^11.5.0",
+    "@supabase/supabase-js": "^2.120.0",
+    "moment-timezone": "^0.6.6"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=20"
   },
-  "keywords": ["line-bot", "reminder", "assistant", "vercel", "supabase"],
+  "keywords": [
+    "line-bot",
+    "reminder",
+    "assistant",
+    "vercel",
+    "supabase"
+  ],
   "author": "Mark",
-  "license": "MIT"
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.3"
+  }
 }

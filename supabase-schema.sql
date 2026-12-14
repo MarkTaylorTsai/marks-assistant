@@ -1,159 +1,123 @@
--- Enable necessary extensions
+-- Mark's Assistant - Supabase schema
+--
+-- Run the whole file in the Supabase SQL editor. It is safe to run again on an
+-- existing database: it only creates what is missing and migrates data written
+-- by older versions of the bot.
+--
+-- Access model: the bot talks to Supabase only from its Vercel functions,
+-- using the service role key (SUPABASE_SERVICE_ROLE_KEY), which bypasses Row
+-- Level Security. RLS is enabled with NO policies for the anon/authenticated
+-- roles, so the public anon key can read or change nothing. The app filters
+-- every query by user_id itself.
+
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
--- Create tasks table
-CREATE TABLE tasks (
+-- ---------------------------------------------------------------------------
+-- Tables
+
+CREATE TABLE IF NOT EXISTS tasks (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    user_id TEXT NOT NULL,
-    title TEXT NOT NULL,
+    user_id TEXT NOT NULL,                  -- LINE user ID
+    title TEXT NOT NULL CHECK (char_length(title) BETWEEN 1 AND 200),
     description TEXT,
-    scheduled_time TIMESTAMPTZ NOT NULL,
-    is_special BOOLEAN DEFAULT FALSE,
-    is_recurring BOOLEAN DEFAULT FALSE,
-    recurrence_pattern JSONB, -- Store recurrence rules as JSON
+    scheduled_time TIMESTAMPTZ NOT NULL,    -- for recurring tasks: the current/next occurrence
+    is_special BOOLEAN NOT NULL DEFAULT FALSE,
+    is_recurring BOOLEAN NOT NULL DEFAULT FALSE,
+    recurrence_pattern JSONB,               -- see lib/recurrence.js for the shapes
     notes TEXT,
-    created_at TIMESTAMPTZ DEFAULT NOW(),
-    updated_at TIMESTAMPTZ DEFAULT NOW(),
-    is_active BOOLEAN DEFAULT TRUE
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    is_active BOOLEAN NOT NULL DEFAULT TRUE  -- FALSE = deleted by the user
 );
 
--- Create reminders table to track sent reminders
-CREATE TABLE reminders (
+CREATE TABLE IF NOT EXISTS reminders (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    task_id UUID REFERENCES tasks(id) ON DELETE CASCADE,
-    reminder_type TEXT NOT NULL, -- 'daily', 'hourly', 'special_day_before', 'special_day_of'
+    task_id UUID NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    reminder_type TEXT NOT NULL,            -- 'hourly', 'special_day_before', 'special_day_of' ('daily' in old rows)
     scheduled_time TIMESTAMPTZ NOT NULL,
-    sent_at TIMESTAMPTZ,
-    created_at TIMESTAMPTZ DEFAULT NOW()
+    sent_at TIMESTAMPTZ,                    -- set when sent (or skipped)
+    skipped BOOLEAN NOT NULL DEFAULT FALSE, -- TRUE = was too late to be useful, not sent
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Create indexes for better performance
-CREATE INDEX idx_tasks_user_id ON tasks(user_id);
-CREATE INDEX idx_tasks_scheduled_time ON tasks(scheduled_time);
-CREATE INDEX idx_tasks_is_active ON tasks(is_active);
-CREATE INDEX idx_tasks_is_recurring ON tasks(is_recurring);
-CREATE INDEX idx_reminders_scheduled_time ON reminders(scheduled_time);
-CREATE INDEX idx_reminders_sent_at ON reminders(sent_at);
+-- Columns added after the first version
+ALTER TABLE reminders ADD COLUMN IF NOT EXISTS skipped BOOLEAN NOT NULL DEFAULT FALSE;
 
--- Create function to update updated_at timestamp
+-- ---------------------------------------------------------------------------
+-- Data migration: older versions stored recurrence_pattern as a JSON *string*
+-- inside the JSONB column ("{\"type\":\"weekly\"}"). Turn those into objects.
+
+UPDATE tasks
+SET recurrence_pattern = (recurrence_pattern #>> '{}')::jsonb
+WHERE recurrence_pattern IS NOT NULL
+  AND jsonb_typeof(recurrence_pattern) = 'string';
+
+-- ---------------------------------------------------------------------------
+-- Indexes
+
+CREATE INDEX IF NOT EXISTS idx_tasks_user_active_time ON tasks (user_id, is_active, scheduled_time);
+CREATE INDEX IF NOT EXISTS idx_tasks_recurring_time ON tasks (scheduled_time) WHERE is_recurring AND is_active;
+CREATE INDEX IF NOT EXISTS idx_reminders_task_id ON reminders (task_id);
+CREATE INDEX IF NOT EXISTS idx_reminders_pending ON reminders (scheduled_time) WHERE sent_at IS NULL;
+
+-- ---------------------------------------------------------------------------
+-- updated_at trigger
+
 CREATE OR REPLACE FUNCTION update_updated_at_column()
 RETURNS TRIGGER AS $$
 BEGIN
     NEW.updated_at = NOW();
     RETURN NEW;
 END;
-$$ language 'plpgsql';
+$$ LANGUAGE plpgsql;
 
--- Create trigger to automatically update updated_at
-CREATE TRIGGER update_tasks_updated_at 
-    BEFORE UPDATE ON tasks 
-    FOR EACH ROW 
+DROP TRIGGER IF EXISTS update_tasks_updated_at ON tasks;
+CREATE TRIGGER update_tasks_updated_at
+    BEFORE UPDATE ON tasks
+    FOR EACH ROW
     EXECUTE FUNCTION update_updated_at_column();
 
--- Create function to clean up old completed tasks
+-- ---------------------------------------------------------------------------
+-- Cleanup (called daily by /api/cron/cleanup)
+
 CREATE OR REPLACE FUNCTION cleanup_old_tasks()
-RETURNS void AS $$
+RETURNS void
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
 BEGIN
-    -- Delete non-recurring tasks that are more than 1 day old
-    DELETE FROM tasks 
-    WHERE is_recurring = FALSE 
-    AND scheduled_time < NOW() - INTERVAL '1 day'
-    AND is_active = TRUE;
-    
-    -- Delete old sent reminders (keep for 30 days)
-    DELETE FROM reminders 
-    WHERE sent_at IS NOT NULL 
-    AND sent_at < NOW() - INTERVAL '30 days';
+    -- One-time tasks that ended more than a day ago
+    DELETE FROM tasks
+    WHERE is_recurring = FALSE
+      AND scheduled_time < NOW() - INTERVAL '1 day';
+
+    -- Tasks the user deleted more than 30 days ago
+    DELETE FROM tasks
+    WHERE is_active = FALSE
+      AND updated_at < NOW() - INTERVAL '30 days';
+
+    -- Sent or skipped reminders older than 30 days
+    DELETE FROM reminders
+    WHERE sent_at IS NOT NULL
+      AND sent_at < NOW() - INTERVAL '30 days';
 END;
-$$ language 'plpgsql';
+$$;
 
---- Create recurring task instances view (fixed)
-CREATE OR REPLACE VIEW recurring_task_instances AS
-SELECT 
-    t.id,
-    t.user_id,
-    t.title,
-    t.description,
-    t.is_special,
-    t.notes,
-    t.created_at,
-    t.updated_at,
-    gs.instance_time
-FROM tasks t
-JOIN LATERAL generate_series(
-    t.scheduled_time,
-    NOW() + INTERVAL '3 months',
-    INTERVAL '1 week'
-) gs(instance_time) ON t.recurrence_pattern->>'type' = 'weekly'
-WHERE t.is_recurring = TRUE AND t.is_active = TRUE
+-- ---------------------------------------------------------------------------
+-- Leftovers from the first version that the code no longer uses
 
-UNION ALL
+DROP VIEW IF EXISTS recurring_task_instances;
+DROP POLICY IF EXISTS "Users can manage their own tasks" ON tasks;
+DROP POLICY IF EXISTS "Users can view their own reminders" ON reminders;
+DROP FUNCTION IF EXISTS set_user_context(TEXT);
 
-SELECT 
-    t.id,
-    t.user_id,
-    t.title,
-    t.description,
-    t.is_special,
-    t.notes,
-    t.created_at,
-    t.updated_at,
-    gs.instance_time
-FROM tasks t
-JOIN LATERAL generate_series(
-    t.scheduled_time,
-    NOW() + INTERVAL '3 months',
-    INTERVAL '2 weeks'
-) gs(instance_time) ON t.recurrence_pattern->>'type' = 'biweekly'
-WHERE t.is_recurring = TRUE AND t.is_active = TRUE
+-- ---------------------------------------------------------------------------
+-- Row Level Security: on, with no policies -> only the service role has access.
 
-UNION ALL
-
-SELECT 
-    t.id,
-    t.user_id,
-    t.title,
-    t.description,
-    t.is_special,
-    t.notes,
-    t.created_at,
-    t.updated_at,
-    gs.instance_time
-FROM tasks t
-JOIN LATERAL generate_series(
-    t.scheduled_time,
-    NOW() + INTERVAL '3 months',
-    INTERVAL '1 month'
-) gs(instance_time) ON t.recurrence_pattern->>'type' = 'monthly'
-WHERE t.is_recurring = TRUE AND t.is_active = TRUE;
-
-
--- Row Level Security (RLS) policies
 ALTER TABLE tasks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE reminders ENABLE ROW LEVEL SECURITY;
 
--- Create policy for tasks (users can only access their own tasks)
-CREATE POLICY "Users can manage their own tasks" ON tasks
-    FOR ALL USING (user_id = current_setting('app.current_user_id', true));
-
--- Create policy for reminders
-CREATE POLICY "Users can view their own reminders" ON reminders
-    FOR SELECT USING (
-        task_id IN (
-            SELECT id FROM tasks WHERE user_id = current_setting('app.current_user_id', true)
-        )
-    );
-
--- Create function to set user context for RLS
-CREATE OR REPLACE FUNCTION set_user_context(user_id TEXT)
-RETURNS void AS $$
-BEGIN
-    PERFORM set_config('app.current_user_id', user_id, true);
-END;
-$$ language 'plpgsql' SECURITY DEFINER;
-
--- Grant necessary permissions
-GRANT ALL ON tasks TO authenticated;
-GRANT ALL ON reminders TO authenticated;
-GRANT SELECT ON recurring_task_instances TO authenticated;
-GRANT EXECUTE ON FUNCTION set_user_context(TEXT) TO authenticated;
+REVOKE ALL ON tasks, reminders FROM anon, authenticated;
+REVOKE EXECUTE ON FUNCTION cleanup_old_tasks() FROM PUBLIC, anon, authenticated;
+GRANT ALL ON tasks, reminders TO service_role;
+GRANT EXECUTE ON FUNCTION cleanup_old_tasks() TO service_role;
