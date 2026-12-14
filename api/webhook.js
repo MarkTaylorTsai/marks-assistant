@@ -1,109 +1,80 @@
+// LINE Messaging API webhook.
+//
+// The signature has to be checked against the exact bytes LINE sent, so the
+// raw body is read from the request stream (Vercel keeps it readable even
+// though it also offers a parsed req.body). Re-serialising the parsed JSON
+// would not reproduce the bytes for every message (escaped characters,
+// spacing), and valid requests would then be rejected.
+
 const line = require('@line/bot-sdk');
 const lineBot = require('../lib/line-bot');
 const security = require('../lib/security');
 
-const config = {
-  channelAccessToken: process.env.LINE_CHANNEL_ACCESS_TOKEN,
-  channelSecret: process.env.LINE_CHANNEL_SECRET,
-};
+const MAX_BODY_BYTES = 1024 * 1024;
 
-const client = new line.Client(config);
-const middleware = line.middleware(config);
+function readRawBody(req) {
+  if (Buffer.isBuffer(req.rawBody)) return Promise.resolve(req.rawBody);
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        reject(Object.assign(new Error('Request too large'), { statusCode: 413 }));
+        return;
+      }
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
 
 module.exports = async (req, res) => {
-  console.log('🔍 Webhook endpoint accessed:', {
-    method: req.method,
-    url: req.url,
-    headers: req.headers,
-    timestamp: new Date().toISOString()
-  });
-
-  // Set security headers
   security.setSecurityHeaders(res);
-  
-  // Apply rate limiting
-  const rateLimitResult = security.rateLimit(req, res);
-  if (rateLimitResult === false) {
-    return; // Response already sent by rate limiting
-  }
-  
-  // Only allow POST requests
+
   if (req.method !== 'POST') {
-    console.log('❌ Invalid request method for webhook:', req.method);
+    res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
+  // LINE's servers share a few IP addresses, so keep this generous.
+  if (security.rateLimit(req, res, { max: 120 }) === false) return undefined;
+
+  const channelSecret = process.env.LINE_CHANNEL_SECRET;
+  if (!channelSecret) {
+    console.error('❌ LINE_CHANNEL_SECRET is not set');
+    return res.status(500).json({ error: 'Server not configured' });
+  }
+
+  const signature = req.headers['x-line-signature'];
+  if (!signature) return res.status(400).json({ error: 'Missing signature' });
+
+  let rawBody;
   try {
-    // Validate request size
-    security.validateRequestSize(req, 1024 * 1024); // 1MB limit
-    
-    console.log('🔍 Received webhook request:', {
-      method: req.method,
-      headers: req.headers,
-      bodySize: req.body ? JSON.stringify(req.body).length : 0,
-      clientIP: security.getClientIP(req),
-      timestamp: new Date().toISOString()
-    });
-
-    // Verify LINE signature
-    const signature = req.headers['x-line-signature'];
-    if (!signature) {
-      console.error('❌ Missing LINE signature in webhook request');
-      return res.status(400).json({ error: 'Missing signature' });
-    }
-
-    // Verify signature using LINE middleware
-    try {
-      const body = JSON.stringify(req.body || {});
-      const isValid = line.validateSignature(body, config.channelSecret, signature);
-      
-      if (!isValid) {
-        console.error('❌ Invalid LINE signature in webhook request');
-        return res.status(401).json({ error: 'Invalid signature' });
-      }
-      
-      console.log('✅ LINE signature verified successfully');
-    } catch (signatureError) {
-      console.error('❌ LINE signature verification failed:', signatureError.message);
-      return res.status(401).json({ error: 'Signature verification failed' });
-    }
-
-    // Parse events
-    const events = req.body.events || [];
-    console.log('🔍 Parsed webhook events:', { count: events.length });
-    
-    if (events.length > 0) {
-      console.log('🔍 Event details:', events.map(event => ({
-        type: event.type,
-        source: event.source?.type,
-        userId: event.source?.userId,
-        messageType: event.message?.type
-      })));
-    }
-
-    // Handle events
-    await lineBot.handleWebhook(events);
-
-    console.log('✅ Webhook processed successfully:', {
-      eventCount: events.length,
-      timestamp: new Date().toISOString()
-    });
-
-    // Return success response
-    res.status(200).json({ 
-      success: true,
-      eventCount: events.length,
-      timestamp: new Date().toISOString()
-    });
+    security.validateRequestSize(req, MAX_BODY_BYTES);
+    rawBody = await readRawBody(req);
   } catch (error) {
-    console.error('❌ Webhook processing failed:', {
-      error: error.message,
-      stack: error.stack,
-      timestamp: new Date().toISOString()
-    });
-    res.status(500).json({ 
-      error: 'Internal server error',
-      timestamp: new Date().toISOString()
-    });
+    return res.status(error.statusCode || 400).json({ error: error.message });
+  }
+
+  if (!line.validateSignature(rawBody, channelSecret, signature)) {
+    security.logSecurityEvent('invalid_line_signature', { clientIP: security.getClientIP(req) });
+    return res.status(401).json({ error: 'Invalid signature' });
+  }
+
+  let events;
+  try {
+    events = JSON.parse(rawBody.toString('utf8')).events || [];
+  } catch (error) {
+    return res.status(400).json({ error: 'Invalid JSON' });
+  }
+
+  try {
+    await lineBot.handleWebhook(events);
+    return res.status(200).json({ success: true, eventCount: events.length });
+  } catch (error) {
+    console.error('❌ Webhook processing failed:', { error: error.message, stack: error.stack });
+    return res.status(500).json({ error: 'Internal server error' });
   }
 };

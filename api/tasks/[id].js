@@ -1,213 +1,118 @@
+// PUT/PATCH /api/tasks/:id - update a task from outside LINE (scripts, tools).
+//
+// Requires the same key as the cron jobs (X-API-Key or Authorization: Bearer)
+// plus the owner's LINE user ID in the X-User-Id header. The user ID alone is
+// not a secret, so it is not accepted as authentication.
+
 const database = require('../../lib/database');
 const security = require('../../lib/security');
+const auth = require('../../lib/auth');
+const recurrence = require('../../lib/recurrence');
 const reminderScheduler = require('../../lib/reminder-scheduler');
 
-module.exports = async (req, res) => {
-  console.log('🔍 Task update endpoint accessed:', {
-    method: req.method,
-    url: req.url,
-    taskId: req.query.id,
-    headers: req.headers,
-    timestamp: new Date().toISOString()
-  });
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const ALLOWED_FIELDS = ['title', 'description', 'notes', 'scheduled_time', 'is_special', 'is_recurring', 'recurrence_pattern'];
+const REMINDER_FIELDS = ['scheduled_time', 'is_special', 'is_recurring', 'recurrence_pattern'];
 
-  // Set security headers
-  security.setSecurityHeaders(res);
-  
-  // Apply rate limiting
-  const rateLimitResult = security.rateLimit(req, res);
-  if (rateLimitResult === false) {
-    return; // Response already sent by rate limiting
+class BadRequest extends Error {}
+
+function validateUpdates(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new BadRequest('A JSON object body is required');
+
+  const updates = {};
+  for (const [key, value] of Object.entries(body)) {
+    if (!ALLOWED_FIELDS.includes(key)) throw new BadRequest(`Field '${key}' is not allowed. Allowed: ${ALLOWED_FIELDS.join(', ')}`);
+
+    switch (key) {
+      case 'title':
+        if (typeof value !== 'string' || !value.trim()) throw new BadRequest('title must be a non-empty string');
+        if (value.trim().length > 200) throw new BadRequest('title must be 200 characters or less');
+        updates.title = value.trim();
+        break;
+      case 'description':
+      case 'notes':
+        if (value !== null && typeof value !== 'string') throw new BadRequest(`${key} must be a string or null`);
+        if (value && value.length > 1000) throw new BadRequest(`${key} must be 1000 characters or less`);
+        updates[key] = value ? value.trim() || null : null;
+        break;
+      case 'scheduled_time': {
+        const date = new Date(value);
+        if (typeof value !== 'string' || Number.isNaN(date.getTime())) {
+          throw new BadRequest('scheduled_time must be an ISO 8601 date string');
+        }
+        updates.scheduled_time = date.toISOString();
+        break;
+      }
+      case 'is_special':
+      case 'is_recurring':
+        if (typeof value !== 'boolean') throw new BadRequest(`${key} must be a boolean`);
+        updates[key] = value;
+        break;
+      case 'recurrence_pattern':
+        try {
+          updates.recurrence_pattern = recurrence.normalizePattern(value);
+        } catch (error) {
+          throw new BadRequest(error.message);
+        }
+        break;
+      default:
+        break;
+    }
   }
 
-  // Only allow PUT and PATCH requests
+  if (!Object.keys(updates).length) throw new BadRequest('No fields to update');
+  return updates;
+}
+
+module.exports = async (req, res) => {
+  security.setSecurityHeaders(res);
+  if (security.rateLimit(req, res) === false) return undefined;
+
   if (!['PUT', 'PATCH'].includes(req.method)) {
-    console.log('❌ Invalid request method for task update:', req.method);
-    return res.status(405).json({ 
-      error: 'Method not allowed',
-      allowedMethods: ['PUT', 'PATCH']
-    });
+    res.setHeader('Allow', 'PUT, PATCH');
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  if (!auth.validateCronApiKey(req)) {
+    security.logSecurityEvent('unauthorized_task_api_access', { clientIP: security.getClientIP(req) });
+    return res.status(401).json({ error: 'Unauthorized' });
   }
 
   try {
-    // Validate request size
-    security.validateRequestSize(req, 1024 * 1024); // 1MB limit
-    
+    security.validateRequestSize(req, 64 * 1024);
+
     const taskId = req.query.id;
-    if (!taskId) {
-      return res.status(400).json({ error: 'Task ID is required' });
-    }
+    if (!taskId || !UUID_REGEX.test(taskId)) return res.status(400).json({ error: 'Invalid task ID' });
 
-    // Validate task ID format (UUID)
-    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-    if (!uuidRegex.test(taskId)) {
-      return res.status(400).json({ error: 'Invalid task ID format' });
-    }
-
-    // Get user ID from headers (you may need to implement authentication)
     const userId = req.headers['x-user-id'];
-    if (!userId) {
-      return res.status(401).json({ error: 'User ID is required in x-user-id header' });
+    if (!database.isValidUserId(userId)) return res.status(400).json({ error: 'X-User-Id header must be a LINE user ID' });
+
+    const updates = validateUpdates(req.body);
+
+    const existing = await database.getTaskById(taskId, userId);
+    if (!existing) return res.status(404).json({ error: 'Task not found' });
+
+    const merged = { ...existing, ...updates };
+    if (merged.is_recurring && !merged.recurrence_pattern) {
+      return res.status(400).json({ error: 'A recurring task needs a recurrence_pattern' });
     }
+    if (updates.is_recurring === false) updates.recurrence_pattern = null;
 
-    // Validate user ID format
-    if (!database.isValidUserId(userId)) {
-      return res.status(400).json({ error: 'Invalid user ID format' });
-    }
+    const updated = await database.updateTask(taskId, updates, userId);
 
-    // Parse and validate update data
-    const updateData = req.body;
-    if (!updateData || typeof updateData !== 'object') {
-      return res.status(400).json({ error: 'Update data is required' });
-    }
-
-    // Validate and sanitize update fields
-    const validatedUpdates = {};
-    const allowedFields = [
-      'title', 'description', 'notes', 'scheduled_time', 
-      'is_special', 'is_recurring', 'recurrence_pattern'
-    ];
-
-    for (const [key, value] of Object.entries(updateData)) {
-      if (!allowedFields.includes(key)) {
-        return res.status(400).json({ 
-          error: `Field '${key}' is not allowed for updates`,
-          allowedFields 
-        });
-      }
-
-      // Validate field values
-      switch (key) {
-        case 'title':
-          if (typeof value !== 'string' || value.trim().length === 0) {
-            return res.status(400).json({ error: 'Title must be a non-empty string' });
-          }
-          if (value.length > 200) {
-            return res.status(400).json({ error: 'Title must be 200 characters or less' });
-          }
-          validatedUpdates[key] = security.sanitizeInput(value.trim());
-          break;
-
-        case 'description':
-        case 'notes':
-          if (value !== null && value !== undefined) {
-            if (typeof value !== 'string') {
-              return res.status(400).json({ error: `${key} must be a string` });
-            }
-            if (value.length > 1000) {
-              return res.status(400).json({ error: `${key} must be 1000 characters or less` });
-            }
-            validatedUpdates[key] = value.trim() || null;
-          } else {
-            validatedUpdates[key] = null;
-          }
-          break;
-
-        case 'scheduled_time':
-          if (typeof value !== 'string') {
-            return res.status(400).json({ error: 'scheduled_time must be a string' });
-          }
-          // Validate ISO date format
-          const date = new Date(value);
-          if (isNaN(date.getTime())) {
-            return res.status(400).json({ error: 'scheduled_time must be a valid ISO date string' });
-          }
-          validatedUpdates[key] = date.toISOString();
-          break;
-
-        case 'is_special':
-        case 'is_recurring':
-          if (typeof value !== 'boolean') {
-            return res.status(400).json({ error: `${key} must be a boolean` });
-          }
-          validatedUpdates[key] = value;
-          break;
-
-        case 'recurrence_pattern':
-          if (value !== null && value !== undefined) {
-            if (typeof value !== 'string') {
-              return res.status(400).json({ error: 'recurrence_pattern must be a string' });
-            }
-            // Validate JSON format
-            try {
-              JSON.parse(value);
-              validatedUpdates[key] = value;
-            } catch (e) {
-              return res.status(400).json({ error: 'recurrence_pattern must be valid JSON' });
-            }
-          } else {
-            validatedUpdates[key] = null;
-          }
-          break;
-      }
-    }
-
-    if (Object.keys(validatedUpdates).length === 0) {
-      return res.status(400).json({ error: 'No valid update fields provided' });
-    }
-
-    console.log('🔍 Validated update data:', { taskId, userId, updates: validatedUpdates });
-
-    // Check if task exists and belongs to user
-    const existingTask = await database.getTaskById(taskId, userId);
-    if (!existingTask) {
-      return res.status(404).json({ error: 'Task not found or access denied' });
-    }
-
-    // Store original scheduled time for reminder rescheduling
-    const originalScheduledTime = existingTask.scheduled_time;
-    const timeChanged = validatedUpdates.scheduled_time && 
-                       validatedUpdates.scheduled_time !== originalScheduledTime;
-
-    // Update the task
-    const updatedTask = await database.updateTask(taskId, validatedUpdates, userId);
-
-    // Reschedule reminders if time changed
-    if (timeChanged) {
+    if (REMINDER_FIELDS.some((field) => field in updates)) {
       try {
-        console.log('🔄 Rescheduling reminders for task:', taskId);
-        await reminderScheduler.rescheduleRemindersForTask(updatedTask);
-        console.log('✅ Successfully rescheduled reminders for task:', taskId);
-      } catch (schedulerError) {
-        console.error('⚠️ Failed to reschedule reminders for task:', taskId, schedulerError);
-        // Don't fail the entire operation if reminder rescheduling fails
+        await reminderScheduler.rescheduleRemindersForTask(updated);
+      } catch (error) {
+        console.error('⚠️ Failed to reschedule reminders:', { taskId, error: error.message });
       }
     }
 
-    console.log('✅ Task updated successfully:', { 
-      taskId, 
-      userId, 
-      updatedFields: Object.keys(validatedUpdates),
-      timestamp: new Date().toISOString()
-    });
-
-    // Return updated task
-    res.status(200).json({
-      success: true,
-      task: updatedTask,
-      updatedFields: Object.keys(validatedUpdates),
-      timestamp: new Date().toISOString()
-    });
-
+    return res.status(200).json({ success: true, task: updated, updatedFields: Object.keys(updates) });
   } catch (error) {
-    console.error('❌ Task update failed:', {
-      error: error.message,
-      stack: error.stack,
-      taskId: req.query.id,
-      timestamp: new Date().toISOString()
-    });
-
-    // Handle specific database errors
-    if (error.code === 'PGRST116') {
-      return res.status(404).json({ 
-        error: 'Task not found or access denied',
-        timestamp: new Date().toISOString()
-      });
-    }
-
-    res.status(500).json({ 
-      error: 'Internal server error',
-      timestamp: new Date().toISOString()
-    });
+    if (error instanceof BadRequest) return res.status(400).json({ error: error.message });
+    if (error.statusCode === 413) return res.status(413).json({ error: error.message });
+    console.error('❌ Task update failed:', { error: error.message, taskId: req.query.id });
+    return res.status(500).json({ error: 'Internal server error' });
   }
 };
