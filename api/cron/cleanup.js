@@ -2,10 +2,10 @@
 // soft-deleted tasks older than 30 days and old reminders (SQL function
 // cleanup_old_tasks), and rolls recurring tasks forward.
 
-const { cronHandler } = require('../../lib/cron-handler');
-const reminderScheduler = require('../../lib/reminder-scheduler');
+import { cronHandler } from '../../lib/cron-handler.js';
+import reminderScheduler from '../../lib/reminder-scheduler.js';
 
-module.exports = cronHandler('cleanup', async (now) => {
+export default cronHandler('cleanup', async (now) => {
   const recurring = await reminderScheduler.advanceRecurringTasks(now);
   await reminderScheduler.cleanup();
   return { recurring, cleaned: true };

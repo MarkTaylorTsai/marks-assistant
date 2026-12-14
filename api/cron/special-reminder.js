@@ -3,4 +3,4 @@
 // separate schedule is no longer needed if /api/cron/hourly-reminder runs
 // every few minutes.
 
-module.exports = require('./hourly-reminder');
+export { default } from './hourly-reminder.js';

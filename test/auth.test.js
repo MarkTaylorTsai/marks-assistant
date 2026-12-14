@@ -1,5 +1,7 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import auth from '../lib/auth.js';
+import { cronHandler } from '../lib/cron-handler.js';
 
 function withEnv(env, fn) {
   const saved = {};
@@ -26,7 +28,6 @@ function withEnv(env, fn) {
   return result;
 }
 
-const auth = require('../lib/auth');
 const req = (headers = {}, query = {}) => ({ headers, query });
 
 test('cron key via header, bearer or query', () => {
@@ -53,12 +54,26 @@ test('everything is refused when no key is configured', () => {
 });
 
 test('cron endpoints refuse requests without the key and never run the job', async () => {
-  const { cronHandler } = require('../lib/cron-handler');
   let ran = false;
-  const handler = cronHandler('test-job', async () => { ran = true; return { ok: 1 }; });
+  const handler = cronHandler('test-job', async () => {
+    ran = true;
+    return { ok: 1 };
+  });
   const res = () => ({
-    statusCode: 200, body: null, headers: {},
-    setHeader(k, v) { this.headers[k] = v; }, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; }
+    statusCode: 200,
+    body: null,
+    headers: {},
+    setHeader(k, v) {
+      this.headers[k] = v;
+    },
+    status(c) {
+      this.statusCode = c;
+      return this;
+    },
+    json(b) {
+      this.body = b;
+      return this;
+    }
   });
 
   await withEnv({ CRON_API_KEY: 'k-123', CRON_SECRET: undefined }, async () => {

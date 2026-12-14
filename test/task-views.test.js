@@ -1,23 +1,42 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const views = require('../lib/task-views');
-const format = require('../lib/format');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import views from '../lib/task-views.js';
+import format from '../lib/format.js';
 
 const TZ = 'Asia/Taipei';
 const now = '2026-12-14T10:00:00+08:00'; // Monday
 
 const tasks = [
   { id: 'a', title: 'Dentist', scheduled_time: '2026-12-16T15:00:00+08:00', is_active: true },
-  { id: 'b', title: 'Gym', scheduled_time: '2026-12-14T07:00:00+08:00', is_active: true, is_recurring: true,
-    recurrence_pattern: { type: 'weekly', dayOfWeek: 'monday' } },
+  {
+    id: 'b',
+    title: 'Gym',
+    scheduled_time: '2026-12-14T07:00:00+08:00',
+    is_active: true,
+    is_recurring: true,
+    recurrence_pattern: { type: 'weekly', dayOfWeek: 'monday' }
+  },
   { id: 'c', title: 'Yesterday', scheduled_time: '2026-12-13T09:00:00+08:00', is_active: true },
-  { id: 'd', title: 'Standup', scheduled_time: '2026-12-14T09:30:00+08:00', is_active: true, is_recurring: true,
-    recurrence_pattern: '{"type":"daily"}' }
+  {
+    id: 'd',
+    title: 'Standup',
+    scheduled_time: '2026-12-14T09:30:00+08:00',
+    is_active: true,
+    is_recurring: true,
+    recurrence_pattern: '{"type":"daily"}'
+  }
 ];
 
 test('upcoming list numbers tasks from the start of today and skips past one-time tasks', () => {
   const upcoming = views.buildUpcoming(tasks, now, TZ);
-  assert.deepEqual(upcoming.map((i) => [i.displayId, i.task.title]), [[1, 'Gym'], [2, 'Standup'], [3, 'Dentist']]);
+  assert.deepEqual(
+    upcoming.map((i) => [i.displayId, i.task.title]),
+    [
+      [1, 'Gym'],
+      [2, 'Standup'],
+      [3, 'Dentist']
+    ]
+  );
 });
 
 test('week view expands recurring tasks and keeps the list numbers', () => {
@@ -33,8 +52,16 @@ test('week view expands recurring tasks and keeps the list numbers', () => {
 });
 
 test('a stale recurring task still shows on the right day', () => {
-  const stale = [{ id: 'x', title: 'Piano', scheduled_time: '2026-11-02T18:00:00+08:00', is_active: true,
-    is_recurring: true, recurrence_pattern: { type: 'weekly', dayOfWeek: 'monday' } }];
+  const stale = [
+    {
+      id: 'x',
+      title: 'Piano',
+      scheduled_time: '2026-11-02T18:00:00+08:00',
+      is_active: true,
+      is_recurring: true,
+      recurrence_pattern: { type: 'weekly', dayOfWeek: 'monday' }
+    }
+  ];
   const { start, end } = views.rangeFor('today', now, TZ);
   const items = views.occurrencesInRange(stale, start, end, TZ, views.buildUpcoming(stale, now, TZ));
   assert.equal(items.length, 1);
@@ -50,8 +77,12 @@ test('task list text', () => {
 });
 
 test('long output is cut to the LINE limit', () => {
-  const many = Array.from({ length: 400 }, (_, i) => ({ id: `t${i}`, title: `Task number ${i} with a fairly long title`,
-    scheduled_time: '2026-12-20T10:00:00+08:00', is_active: true }));
+  const many = Array.from({ length: 400 }, (_, i) => ({
+    id: `t${i}`,
+    title: `Task number ${i} with a fairly long title`,
+    scheduled_time: '2026-12-20T10:00:00+08:00',
+    is_active: true
+  }));
   const text = format.formatTaskList(views.buildUpcoming(many, now, TZ), 'Many', TZ, now);
   assert.ok(text.length <= format.MAX_TEXT_LENGTH);
 });

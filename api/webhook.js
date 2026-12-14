@@ -6,9 +6,9 @@
 // would not reproduce the bytes for every message (escaped characters,
 // spacing), and valid requests would then be rejected.
 
-const line = require('@line/bot-sdk');
-const lineBot = require('../lib/line-bot');
-const security = require('../lib/security');
+import { validateSignature } from '@line/bot-sdk';
+import lineBot from '../lib/line-bot.js';
+import security from '../lib/security.js';
 
 const MAX_BODY_BYTES = 1024 * 1024;
 
@@ -30,7 +30,7 @@ function readRawBody(req) {
   });
 }
 
-module.exports = async (req, res) => {
+export default async function handler(req, res) {
   security.setSecurityHeaders(res);
 
   if (req.method !== 'POST') {
@@ -58,7 +58,7 @@ module.exports = async (req, res) => {
     return res.status(error.statusCode || 400).json({ error: error.message });
   }
 
-  if (!line.validateSignature(rawBody, channelSecret, signature)) {
+  if (!validateSignature(rawBody, channelSecret, signature)) {
     security.logSecurityEvent('invalid_line_signature', { clientIP: security.getClientIP(req) });
     return res.status(401).json({ error: 'Invalid signature' });
   }
@@ -77,4 +77,4 @@ module.exports = async (req, res) => {
     console.error('❌ Webhook processing failed:', { error: error.message, stack: error.stack });
     return res.status(500).json({ error: 'Internal server error' });
   }
-};
+}

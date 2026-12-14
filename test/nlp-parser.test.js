@@ -1,6 +1,6 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const parser = require('../lib/nlp-parser');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import parser from '../lib/nlp-parser.js';
 
 // Monday 14 Dec 2026, 10:00 in Taipei
 const opts = { now: '2026-12-14T10:00:00+08:00', timezone: 'Asia/Taipei' };
@@ -21,7 +21,10 @@ test('README examples parse', () => {
   assert.equal(r.scheduledTime, '2026-12-21T09:00:00.000+08:00');
 
   r = add('add "Monthly report" on first Sunday of every month special');
-  assert.deepEqual(r.recurrencePattern, { type: 'monthly', weekdayOfMonth: { week: 'first', day: 'sunday' } });
+  assert.deepEqual(r.recurrencePattern, {
+    type: 'monthly',
+    weekdayOfMonth: { week: 'first', day: 'sunday' }
+  });
   assert.equal(r.scheduledTime, '2027-01-03T09:00:00.000+08:00');
   assert.equal(r.usedDefaultTime, true);
   assert.equal(r.isSpecial, true);
@@ -47,19 +50,33 @@ test('help-text examples (unquoted titles) parse', () => {
   assert.deepEqual(r.recurrencePattern, { type: 'monthly', dayOfMonth: 30 });
 
   r = add('add Baby vaccination 2027-01-05 09:00 monthly first Saturday special');
-  assert.deepEqual(r.recurrencePattern, { type: 'monthly', weekdayOfMonth: { week: 'first', day: 'saturday' } });
+  assert.deepEqual(r.recurrencePattern, {
+    type: 'monthly',
+    weekdayOfMonth: { week: 'first', day: 'saturday' }
+  });
   assert.equal(r.scheduledTime, '2027-02-06T09:00:00.000+08:00');
   assert.equal(r.isSpecial, true);
 });
 
 test('other recurrence wordings', () => {
-  assert.deepEqual(add('add Standup every 2 weeks on Monday 9:30').recurrencePattern, { type: 'biweekly', dayOfWeek: 'monday' });
-  assert.deepEqual(add('add Rent 15th of every month').recurrencePattern, { type: 'monthly', dayOfMonth: 15 });
+  assert.deepEqual(add('add Standup every 2 weeks on Monday 9:30').recurrencePattern, {
+    type: 'biweekly',
+    dayOfWeek: 'monday'
+  });
+  assert.deepEqual(add('add Rent 15th of every month').recurrencePattern, {
+    type: 'monthly',
+    dayOfMonth: 15
+  });
   assert.deepEqual(add('add Bills monthly on the 1st').recurrencePattern, { type: 'monthly', dayOfMonth: 1 });
   assert.deepEqual(add('add Vitamins daily 8am').recurrencePattern, { type: 'daily' });
-  assert.deepEqual(add('add Cleaning every other Friday 6pm').recurrencePattern, { type: 'biweekly', dayOfWeek: 'friday' });
-  assert.deepEqual(add('add Review last friday of the month 5pm').recurrencePattern,
-    { type: 'monthly', weekdayOfMonth: { week: 'last', day: 'friday' } });
+  assert.deepEqual(add('add Cleaning every other Friday 6pm').recurrencePattern, {
+    type: 'biweekly',
+    dayOfWeek: 'friday'
+  });
+  assert.deepEqual(add('add Review last friday of the month 5pm').recurrencePattern, {
+    type: 'monthly',
+    weekdayOfMonth: { week: 'last', day: 'friday' }
+  });
 });
 
 test('dates, times and titles', () => {
@@ -75,8 +92,18 @@ test('dates, times and titles', () => {
 });
 
 test('add rejects bad input with user-facing errors', () => {
-  for (const text of ['add Something', 'add "Gym"', 'add Old thing 2020-01-01 10:00', 'add X 25:00 tomorrow', 'add "" tomorrow 3pm']) {
-    assert.throws(() => add(text), (error) => error.userFacing === true, text);
+  for (const text of [
+    'add Something',
+    'add "Gym"',
+    'add Old thing 2020-01-01 10:00',
+    'add X 25:00 tomorrow',
+    'add "" tomorrow 3pm'
+  ]) {
+    assert.throws(
+      () => add(text),
+      (error) => error.userFacing === true,
+      text
+    );
   }
 });
 
@@ -101,24 +128,43 @@ test('update parsing keeps the case of quoted text', () => {
 test('resolveUpdateSchedule: time-only update keeps the task date', () => {
   const task = { scheduled_time: '2026-12-20T15:00:00+08:00', is_recurring: false };
   const parsed = parser.parseUpdateCommand('update 1 to 4:30 pm');
-  assert.deepEqual(parser.resolveUpdateSchedule(task, parsed, opts), { scheduled_time: '2026-12-20T16:30:00.000+08:00' });
+  assert.deepEqual(parser.resolveUpdateSchedule(task, parsed, opts), {
+    scheduled_time: '2026-12-20T16:30:00.000+08:00'
+  });
 });
 
 test('resolveUpdateSchedule: making a task recurring and back', () => {
   const task = { scheduled_time: '2026-12-16T08:00:00+08:00', is_recurring: false };
-  const weekly = parser.resolveUpdateSchedule(task, parser.parseUpdateCommand('update 1 recurring weekly'), opts);
-  assert.deepEqual(weekly, { is_recurring: true, recurrence_pattern: { type: 'weekly', dayOfWeek: 'wednesday' } });
+  const weekly = parser.resolveUpdateSchedule(
+    task,
+    parser.parseUpdateCommand('update 1 recurring weekly'),
+    opts
+  );
+  assert.deepEqual(weekly, {
+    is_recurring: true,
+    recurrence_pattern: { type: 'weekly', dayOfWeek: 'wednesday' }
+  });
 
   const friday = parser.resolveUpdateSchedule(task, parser.parseUpdateCommand('update 1 every friday'), opts);
   assert.equal(friday.scheduled_time, '2026-12-18T08:00:00.000+08:00');
 
-  const recurringTask = { ...task, is_recurring: true, recurrence_pattern: { type: 'weekly', dayOfWeek: 'wednesday' } };
-  assert.deepEqual(parser.resolveUpdateSchedule(recurringTask, parser.parseUpdateCommand('update 1 not recurring'), opts),
-    { is_recurring: false, recurrence_pattern: null });
+  const recurringTask = {
+    ...task,
+    is_recurring: true,
+    recurrence_pattern: { type: 'weekly', dayOfWeek: 'wednesday' }
+  };
+  assert.deepEqual(
+    parser.resolveUpdateSchedule(recurringTask, parser.parseUpdateCommand('update 1 not recurring'), opts),
+    { is_recurring: false, recurrence_pattern: null }
+  );
 });
 
 test('resolveUpdateSchedule: moving a weekly task to another day moves the rule', () => {
-  const task = { scheduled_time: '2026-12-16T08:00:00+08:00', is_recurring: true, recurrence_pattern: { type: 'weekly', dayOfWeek: 'wednesday' } };
+  const task = {
+    scheduled_time: '2026-12-16T08:00:00+08:00',
+    is_recurring: true,
+    recurrence_pattern: { type: 'weekly', dayOfWeek: 'wednesday' }
+  };
   const changes = parser.resolveUpdateSchedule(task, parser.parseUpdateCommand('update 1 to thursday'), opts);
   assert.equal(changes.scheduled_time, '2026-12-17T08:00:00.000+08:00');
   assert.deepEqual(changes.recurrence_pattern, { type: 'weekly', dayOfWeek: 'thursday' });
@@ -126,12 +172,18 @@ test('resolveUpdateSchedule: moving a weekly task to another day moves the rule'
 
 test('resolveUpdateSchedule refuses to move a one-time task into the past', () => {
   const task = { scheduled_time: '2026-12-14T15:00:00+08:00', is_recurring: false };
-  assert.throws(() => parser.resolveUpdateSchedule(task, parser.parseUpdateCommand('update 1 to 8am'), opts), /past/);
+  assert.throws(
+    () => parser.resolveUpdateSchedule(task, parser.parseUpdateCommand('update 1 to 8am'), opts),
+    /past/
+  );
 });
 
 test('delete parsing', () => {
   assert.deepEqual(parser.parseDeleteCommand('delete 3'), { type: 'displayId', value: 3 });
-  assert.deepEqual(parser.parseDeleteCommand('delete "Gym session"'), { type: 'title', value: 'Gym session' });
+  assert.deepEqual(parser.parseDeleteCommand('delete "Gym session"'), {
+    type: 'title',
+    value: 'Gym session'
+  });
   assert.deepEqual(parser.parseDeleteCommand('delete Gym session'), { type: 'title', value: 'Gym session' });
   assert.deepEqual(parser.parseDeleteCommand('delete 3pm meeting'), { type: 'title', value: '3pm meeting' });
 });

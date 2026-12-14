@@ -2,11 +2,11 @@
 // then send any reminders that are due.
 // Schedule: see README ("Scheduling the cron jobs").
 
-const { cronHandler, requireUserIds } = require('../../lib/cron-handler');
-const lineBot = require('../../lib/line-bot');
-const reminderScheduler = require('../../lib/reminder-scheduler');
+import { cronHandler, requireUserIds } from '../../lib/cron-handler.js';
+import lineBot from '../../lib/line-bot.js';
+import reminderScheduler from '../../lib/reminder-scheduler.js';
 
-module.exports = cronHandler('daily-reminder', async (now) => {
+export default cronHandler('daily-reminder', async (now) => {
   const userIds = requireUserIds();
   const recurring = await reminderScheduler.advanceRecurringTasks(now);
 

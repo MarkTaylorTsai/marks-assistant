@@ -1,13 +1,14 @@
 // Command and reminder flows against an in-memory stand-in for Supabase and LINE.
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const crypto = require('crypto');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+
+import database from '../lib/database.js';
+import lineClient from '../lib/line-client.js';
+import lineBot from '../lib/line-bot.js';
+import scheduler from '../lib/reminder-scheduler.js';
 
 process.env.TIMEZONE = 'Asia/Taipei';
-const database = require('../lib/database');
-const lineClient = require('../lib/line-client');
-const lineBot = require('../lib/line-bot');
-const scheduler = require('../lib/reminder-scheduler');
 
 const USER = `U${'a'.repeat(32)}`;
 let tasks;
@@ -42,7 +43,9 @@ function installFakes() {
       reminders = reminders.filter((r) => r.task_id !== id || r.sent_at);
     },
     async getRecurringTasksDue(before) {
-      return tasks.filter((t) => t.is_active && t.is_recurring && new Date(t.scheduled_time) < new Date(before));
+      return tasks.filter(
+        (t) => t.is_active && t.is_recurring && new Date(t.scheduled_time) < new Date(before)
+      );
     },
     async createReminders(list) {
       for (const r of list) reminders.push({ id: crypto.randomUUID(), sent_at: null, ...r });
@@ -63,10 +66,19 @@ function installFakes() {
       r.sent_at = new Date().toISOString();
       return true;
     },
-    async releaseReminder(id) { reminders.find((x) => x.id === id).sent_at = null; },
-    async skipReminder(id) { Object.assign(reminders.find((x) => x.id === id), { sent_at: 'skipped', skipped: true }); }
+    async releaseReminder(id) {
+      reminders.find((x) => x.id === id).sent_at = null;
+    },
+    async skipReminder(id) {
+      Object.assign(
+        reminders.find((x) => x.id === id),
+        { sent_at: 'skipped', skipped: true }
+      );
+    }
   });
-  lineClient.push = async (userId, message) => { pushed.push({ userId, message }); };
+  lineClient.push = async (userId, message) => {
+    pushed.push({ userId, message });
+  };
 }
 
 const monday10 = new Date('2026-12-14T10:00:00+08:00');
@@ -76,7 +88,11 @@ test('add, list, update and delete through text commands', async () => {
   let reply = await lineBot.respondToText(USER, 'add Dentist tomorrow 3pm special', monday10);
   assert.match(reply, /Added "Dentist"/);
   assert.match(reply, /Tomorrow at 3:00 PM ⭐/);
-  assert.deepEqual(reminders.map((r) => r.reminder_type).sort(), ['hourly', 'special_day_before', 'special_day_of']);
+  assert.deepEqual(reminders.map((r) => r.reminder_type).sort(), [
+    'hourly',
+    'special_day_before',
+    'special_day_of'
+  ]);
 
   reply = await lineBot.respondToText(USER, 'add "Gym" at 7:00 am every Monday', monday10);
   assert.match(reply, /Every Monday/);
@@ -126,10 +142,14 @@ test('reminders are sent once, stale ones are skipped, recurring tasks roll forw
   assert.equal(advanced.advanced, 1);
   const piano = tasks.find((t) => t.title === 'Piano');
   assert.equal(piano.scheduled_time, '2026-12-21T11:00:00.000+08:00');
-  assert.ok(reminders.some((r) => r.task_id === piano.id && !r.sent_at && r.scheduled_time === '2026-12-21T02:00:00.000Z'));
+  assert.ok(
+    reminders.some(
+      (r) => r.task_id === piano.id && !r.sent_at && r.scheduled_time === '2026-12-21T02:00:00.000Z'
+    )
+  );
 });
 
-test('morning summary lists today\'s occurrences including recurring ones', async () => {
+test("morning summary lists today's occurrences including recurring ones", async () => {
   installFakes();
   await lineBot.respondToText(USER, 'add Standup daily 9:30', new Date('2026-12-10T10:00:00+08:00'));
   await lineBot.respondToText(USER, 'add Lunch with Amy today 12:30', new Date('2026-12-14T05:00:00+08:00'));
@@ -142,15 +162,32 @@ test('morning summary lists today\'s occurrences including recurring ones', asyn
 test('webhook events: allowed user gets an answer, strangers are turned away', async () => {
   installFakes();
   const replies = [];
-  lineClient.reply = async (token, message) => { replies.push({ token, message }); };
+  lineClient.reply = async (token, message) => {
+    replies.push({ token, message });
+  };
   const saved = process.env.USER_LINE_ID;
   process.env.USER_LINE_ID = USER;
   try {
     await lineBot.handleWebhook([
-      { type: 'message', replyToken: 'r1', source: { type: 'user', userId: USER }, message: { type: 'text', text: 'help' } },
-      { type: 'message', replyToken: 'r2', source: { type: 'user', userId: `U${'b'.repeat(32)}` }, message: { type: 'text', text: 'list' } },
+      {
+        type: 'message',
+        replyToken: 'r1',
+        source: { type: 'user', userId: USER },
+        message: { type: 'text', text: 'help' }
+      },
+      {
+        type: 'message',
+        replyToken: 'r2',
+        source: { type: 'user', userId: `U${'b'.repeat(32)}` },
+        message: { type: 'text', text: 'list' }
+      },
       { type: 'follow', replyToken: 'r3', source: { type: 'user', userId: USER } },
-      { type: 'message', replyToken: 'r4', source: { type: 'user', userId: USER }, message: { type: 'sticker' } }
+      {
+        type: 'message',
+        replyToken: 'r4',
+        source: { type: 'user', userId: USER },
+        message: { type: 'sticker' }
+      }
     ]);
   } finally {
     if (saved === undefined) delete process.env.USER_LINE_ID;

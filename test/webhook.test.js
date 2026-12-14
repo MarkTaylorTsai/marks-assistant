@@ -1,12 +1,13 @@
 // End-to-end checks of the webhook's signature handling with a fake request.
 // No network: an empty event list never calls LINE or Supabase.
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const crypto = require('crypto');
-const { PassThrough } = require('stream');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { PassThrough } from 'node:stream';
+
+import webhook from '../api/webhook.js';
 
 process.env.LINE_CHANNEL_SECRET = 'unit-test-secret';
-const webhook = require('../api/webhook');
 
 function fakeReq(body, signature) {
   const req = new PassThrough();
@@ -19,10 +20,20 @@ function fakeReq(body, signature) {
 
 function fakeRes() {
   return {
-    statusCode: 200, body: null, headers: {},
-    setHeader(name, value) { this.headers[name] = value; },
-    status(code) { this.statusCode = code; return this; },
-    json(body) { this.body = body; return this; }
+    statusCode: 200,
+    body: null,
+    headers: {},
+    setHeader(name, value) {
+      this.headers[name] = value;
+    },
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(body) {
+      this.body = body;
+      return this;
+    }
   };
 }
 

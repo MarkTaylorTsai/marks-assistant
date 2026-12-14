@@ -4,34 +4,46 @@
 // plus the owner's LINE user ID in the X-User-Id header. The user ID alone is
 // not a secret, so it is not accepted as authentication.
 
-const database = require('../../lib/database');
-const security = require('../../lib/security');
-const auth = require('../../lib/auth');
-const recurrence = require('../../lib/recurrence');
-const reminderScheduler = require('../../lib/reminder-scheduler');
+import database from '../../lib/database.js';
+import security from '../../lib/security.js';
+import auth from '../../lib/auth.js';
+import recurrence from '../../lib/recurrence.js';
+import reminderScheduler from '../../lib/reminder-scheduler.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const ALLOWED_FIELDS = ['title', 'description', 'notes', 'scheduled_time', 'is_special', 'is_recurring', 'recurrence_pattern'];
+const ALLOWED_FIELDS = [
+  'title',
+  'description',
+  'notes',
+  'scheduled_time',
+  'is_special',
+  'is_recurring',
+  'recurrence_pattern'
+];
 const REMINDER_FIELDS = ['scheduled_time', 'is_special', 'is_recurring', 'recurrence_pattern'];
 
 class BadRequest extends Error {}
 
 function validateUpdates(body) {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new BadRequest('A JSON object body is required');
+  if (!body || typeof body !== 'object' || Array.isArray(body))
+    throw new BadRequest('A JSON object body is required');
 
   const updates = {};
   for (const [key, value] of Object.entries(body)) {
-    if (!ALLOWED_FIELDS.includes(key)) throw new BadRequest(`Field '${key}' is not allowed. Allowed: ${ALLOWED_FIELDS.join(', ')}`);
+    if (!ALLOWED_FIELDS.includes(key))
+      throw new BadRequest(`Field '${key}' is not allowed. Allowed: ${ALLOWED_FIELDS.join(', ')}`);
 
     switch (key) {
       case 'title':
-        if (typeof value !== 'string' || !value.trim()) throw new BadRequest('title must be a non-empty string');
+        if (typeof value !== 'string' || !value.trim())
+          throw new BadRequest('title must be a non-empty string');
         if (value.trim().length > 200) throw new BadRequest('title must be 200 characters or less');
         updates.title = value.trim();
         break;
       case 'description':
       case 'notes':
-        if (value !== null && typeof value !== 'string') throw new BadRequest(`${key} must be a string or null`);
+        if (value !== null && typeof value !== 'string')
+          throw new BadRequest(`${key} must be a string or null`);
         if (value && value.length > 1000) throw new BadRequest(`${key} must be 1000 characters or less`);
         updates[key] = value ? value.trim() || null : null;
         break;
@@ -64,7 +76,7 @@ function validateUpdates(body) {
   return updates;
 }
 
-module.exports = async (req, res) => {
+export default async function handler(req, res) {
   security.setSecurityHeaders(res);
   if (security.rateLimit(req, res) === false) return undefined;
 
@@ -85,7 +97,8 @@ module.exports = async (req, res) => {
     if (!taskId || !UUID_REGEX.test(taskId)) return res.status(400).json({ error: 'Invalid task ID' });
 
     const userId = req.headers['x-user-id'];
-    if (!database.isValidUserId(userId)) return res.status(400).json({ error: 'X-User-Id header must be a LINE user ID' });
+    if (!database.isValidUserId(userId))
+      return res.status(400).json({ error: 'X-User-Id header must be a LINE user ID' });
 
     const updates = validateUpdates(req.body);
 
@@ -115,4 +128,4 @@ module.exports = async (req, res) => {
     console.error('❌ Task update failed:', { error: error.message, taskId: req.query.id });
     return res.status(500).json({ error: 'Internal server error' });
   }
-};
+}
